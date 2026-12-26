@@ -259,7 +259,7 @@
                             <input type="date" id="startDate" class="custom-input">
                         </div>
                         <div>
-                            <label class="text-[10px] font-bold text-[#099999] uppercase mb-1 block">Start Time</label>
+                            <label class="text-[10px] font-bold text-[#099999] uppercase mb-1 block">Start Time (Amman)</label>
                             <input type="time" id="startTime" value="18:00" class="custom-input">
                         </div>
                     </div>
@@ -306,7 +306,8 @@
                         <input type="date" id="newExcludedDate" class="custom-input flex-1 min-w-[150px]">
                         <button onclick="addExcludedDate()" class="btn-hover bg-red-500 text-white px-6 py-2 rounded-xl font-bold text-sm shadow-[0_0_10px_rgba(239,68,68,0.4)]">Skip</button>
                     </div>
-                    <div id="excludedList" class="space-y-2 max-h-40 overflow-y-auto custom-scrollbar text-left mt-4"></div>
+                    <div id="excludedList" class="space-y-2 max-h-40 overflow-y-auto custom-scrollbar text-left mt-4" aria-live="polite"></div>
+                    <p class="text-xs text-gray-400">Skipped dates are excluded from every output. Sessions move to the next available training day.</p>
                 </div>
             </div>
 
@@ -351,11 +352,12 @@
                         </table>
                     </div>
 
-                    <div class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-4">
+                    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 mt-4">
                         <button onclick="exportPDF()" class="btn-hover bg-transparent border border-red-500 text-red-500 hover:bg-red-500 hover:text-white py-2 rounded-xl font-bold text-sm transition flex justify-center items-center"><i class="fa-solid fa-file-pdf mr-1"></i> PDF</button>
                         <button onclick="exportExcel()" class="btn-hover bg-transparent border border-green-500 text-green-500 hover:bg-green-500 hover:text-white py-2 rounded-xl font-bold text-sm transition flex justify-center items-center"><i class="fa-solid fa-file-excel mr-1"></i> Excel</button>
-                        <button onclick="exportCalendar()" class="btn-hover bg-transparent border border-blue-500 text-blue-500 hover:bg-blue-500 hover:text-white py-2 rounded-xl font-bold text-sm transition flex justify-center items-center"><i class="fa-solid fa-calendar-plus mr-1"></i> G-Cal</button>
-                        <button onclick="shareLink()" class="btn-hover bg-purple-600 text-white py-2 rounded-xl font-bold text-sm shadow-[0_0_10px_rgba(147,51,234,0.4)] flex justify-center items-center"><i class="fa-solid fa-share-nodes mr-1"></i> Share</button>
+                        <button onclick="exportICS()" class="btn-hover bg-transparent border border-[#099999] text-[#099999] hover:bg-[#099999] hover:text-white py-2 rounded-xl font-bold text-sm transition flex justify-center items-center" title="Download all sessions for Apple Calendar, Google Calendar or Outlook"><i class="fa-solid fa-calendar-days mr-1"></i> ICS</button>
+                        <button onclick="exportCalendar()" title="Open first session in Google Calendar; use ICS to import all sessions" class="btn-hover bg-transparent border border-blue-500 text-blue-500 hover:bg-blue-500 hover:text-white py-2 rounded-xl font-bold text-sm transition flex justify-center items-center"><i class="fa-solid fa-calendar-plus mr-1"></i> G-Cal (1st)</button>
+                        <button onclick="shareLink()" class="col-span-2 md:col-span-1 btn-hover bg-purple-600 text-white py-2 rounded-xl font-bold text-sm shadow-[0_0_10px_rgba(147,51,234,0.4)] flex justify-center items-center"><i class="fa-solid fa-share-nodes mr-1"></i> Share</button>
                     </div>
                 </div>
             </div>
@@ -385,6 +387,7 @@
         <input type="hidden" id="totalHours" value="15">
     </main>
 
+    <script src="schedule-core.js?v=20261226-1"></script>
     <script>
         const days = ['Su','Mo','Tu','We','Th','Fr','Sa'];
         const daysMap = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -401,7 +404,9 @@
             else img.onload = () => convertImageToBase64(img);
             
             parseUrlParams();
+            renderExcludedDates();
             updateUI();
+            updateSummary();
         });
 
         function showToast(msg, type = 'error') {
@@ -512,7 +517,7 @@
             }
 
             if (dir === 1 && currentStep === 4) {
-                generateSchedule();
+                if(!generateSchedule()) return;
             }
             
             currentStep += dir;
@@ -536,7 +541,7 @@
             else if(currentStep === 5) nextBtn.innerHTML = 'New Wizard <i class="fa-solid fa-plus ml-2"></i>';
             else nextBtn.innerHTML = 'Next Step <i class="fa-solid fa-arrow-right ml-2"></i>';
 
-            if(currentStep === 5) nextBtn.onclick = () => window.location.reload();
+            if(currentStep === 5) nextBtn.onclick = () => { window.location.href=window.location.pathname; };
             else nextBtn.onclick = () => changeStep(1);
         }
 
@@ -593,88 +598,47 @@
             `).join('');
         }
 
+        function inputConfig() {
+            return {
+                startDate: document.getElementById('startDate').value,
+                startTime: document.getElementById('startTime').value,
+                dailyHours: Number(document.getElementById('dailyHours').value),
+                totalHours: Number(document.getElementById('totalHours').value),
+                selectedDays: Array.from(document.querySelectorAll('.day-select:checked')).map(cb => Number(cb.value)),
+                hasBreak: document.getElementById('includeBreaks').checked,
+                excludedDates: ScheduleCore.dateList(excludedDates)
+            };
+        }
+        function metadata() {
+            return {trainee: document.getElementById('traineeName').value || 'Trainee',
+                course: document.getElementById('courseName').value || 'Course',
+                group: document.getElementById('groupName').value || 'Individual'};
+        }
+        function canonicalRows() {
+            return ScheduleCore.normalizeRows(scheduleData, excludedDates);
+        }
+        function saveSchedule() {
+            const value={...metadata(), config:inputConfig(), excludedDates:ScheduleCore.dateList(excludedDates),data:canonicalRows()};
+            try { localStorage.setItem('x_academy_schedule', JSON.stringify(value)); }
+            catch(e) { console.warn('Unable to save this schedule on device',e); }
+        }
         function generateSchedule() {
-            renderSkeleton();
-
-            setTimeout(() => {
-                const startDateVal = document.getElementById('startDate').value;
-                const startTimeStr = document.getElementById('startTime').value;
-                const dailyHours = parseFloat(document.getElementById('dailyHours').value);
-                const totalHours = parseFloat(document.getElementById('totalHours').value);
-                const selectedDays = Array.from(document.querySelectorAll('.day-select:checked')).map(cb => parseInt(cb.value));
-                const hasBreak = document.getElementById('includeBreaks').checked;
-                
-                let currentDate = new Date(startDateVal);
-                let hoursScheduled = 0;
-                scheduleData = [];
-                
-                const expectedTotalDays = Math.ceil(totalHours / dailyHours) * 7; 
-                let loopLimit = expectedTotalDays + 365;
-                let loopCount = 0;
-
-                while (hoursScheduled < totalHours && loopCount < loopLimit) {
-                    const dayIdx = currentDate.getDay();
-                    const dateStr = currentDate.toISOString().split('T')[0];
-
-                    if (selectedDays.includes(dayIdx) && !excludedDates.includes(dateStr)) {
-                        let sessionHrs = Math.min(dailyHours, totalHours - hoursScheduled);
-                        const [startH, startM] = startTimeStr.split(':').map(Number);
-                        
-                        let endH = startH + Math.floor(sessionHrs);
-                        let endM = startM + (sessionHrs % 1) * 60;
-                        if(endM >= 60) { endH++; endM -= 60; }
-                        
-                        const formatTime = (h, m) => `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
-                        let timeDisplay = `${formatTime(startH, startM)} - ${formatTime(endH, endM)}`;
-                        
-                        if (hasBreak && sessionHrs > 1) {
-                            let midH = startH + Math.floor(sessionHrs/2);
-                            let midM = startM + ((sessionHrs/2) % 1) * 60;
-                            if(midM >= 60) { midH++; midM -= 60; }
-                            
-                            let afterBreakM = midM + 10;
-                            let afterBreakH = midH;
-                            if(afterBreakM >= 60) { afterBreakH++; afterBreakM -= 60; }
-                            
-                            endM += 10;
-                            if(endM >= 60) { endH++; endM -= 60; }
-
-                            timeDisplay = `${formatTime(startH, startM)} to ${formatTime(midH, midM)}<br><span class="text-orange-500 text-[10px]"><i class="fa-solid fa-mug-hot"></i> 10m Break</span><br>${formatTime(afterBreakH, afterBreakM)} to ${formatTime(endH, endM)}`;
-                        }
-
-                        scheduleData.push({
-                            id: scheduleData.length + 1,
-                            date: dateStr,
-                            dayName: daysMap[dayIdx],
-                            start: formatTime(startH, startM),
-                            end: formatTime(endH, endM),
-                            timeHTML: timeDisplay,
-                            hours: sessionHrs,
-                            realDate: new Date(currentDate)
-                        });
-                        hoursScheduled += sessionHrs;
-                    }
-                    currentDate.setDate(currentDate.getDate() + 1);
-                    loopCount++;
-                }
-
+            try {
+                // A date left in the picker is still an explicit skip when Generate is pressed.
+                if(document.getElementById('newExcludedDate').value && !addExcludedDate())return false;
+                scheduleData=ScheduleCore.generate(inputConfig());
                 renderTable();
                 updateDashboard();
-                
-                localStorage.setItem('x_academy_schedule', JSON.stringify({
-                    trainee: document.getElementById('traineeName').value,
-                    course: document.getElementById('courseName').value,
-                    data: scheduleData
-                }));
-                
+                saveSchedule();
                 triggerConfetti();
                 playGenerateSound();
                 showToast('Schedule Generated Successfully! ✔️', 'success');
-
-            }, 600);
+                return true;
+            } catch(e) {showToast(e.message || 'Unable to generate schedule');return false;}
         }
 
         function renderTable() {
+            scheduleData = canonicalRows();
             const body = document.getElementById('resultBody');
             body.innerHTML = scheduleData.map((r, index) => `
                 <tr class="hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition group" onclick="editSession(${index})">
@@ -717,95 +681,158 @@
 
         function saveEditSession() {
             const newDate = document.getElementById('editSessionDate').value;
-            if(newDate) {
-                scheduleData[currentEditIndex].date = newDate;
-                scheduleData[currentEditIndex].dayName = daysMap[new Date(newDate).getDay()];
-            }
+            if(!newDate) return showToast('Select a date first');
+            try {ScheduleCore.dateMs(newDate)} catch(e) {return showToast('Invalid date')}
+            if(excludedDates.includes(newDate)) return showToast('This date is skipped. Choose another training date.');
+            scheduleData[currentEditIndex].date = newDate;
             finishEdit();
         }
 
         function finishEdit() {
             closeEditModal();
-            scheduleData.forEach((s, i) => s.id = i + 1);
+            scheduleData = canonicalRows();
             renderTable();
             updateDashboard();
+            saveSchedule();
         }
 
         function updateDashboard() {
-            document.getElementById('resTotalSessions').innerText = scheduleData.length;
-            const totalH = scheduleData.reduce((sum, s) => sum + s.hours, 0);
-            document.getElementById('resTotalHours').innerText = totalH;
-            
-            if(scheduleData.length > 0) {
-                const first = new Date(scheduleData[0].date);
-                const last = new Date(scheduleData[scheduleData.length-1].date);
-                const diffTime = Math.abs(last - first);
-                const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1; 
-                
-                document.getElementById('resDuration').innerText = `${diffDays} D`;
-                document.getElementById('resEndDate').innerText = scheduleData[scheduleData.length-1].date;
+            const rows=canonicalRows();
+            document.getElementById('resTotalSessions').innerText = rows.length;
+            document.getElementById('resTotalHours').innerText = rows.reduce((sum, s) => sum + s.hours, 0);
+            document.getElementById('resDuration').innerText = rows.length ?
+                ((ScheduleCore.dateMs(rows[rows.length-1].date)-ScheduleCore.dateMs(rows[0].date))/86400000+1)+' D' : '0 D';
+            document.getElementById('resEndDate').innerText = rows.length ? rows[rows.length-1].date : '-';
+        }
+
+        function renderExcludedDates() {
+            excludedDates = ScheduleCore.dateList(excludedDates);
+            const list=document.getElementById('excludedList');
+            list.replaceChildren();
+            for(const date of excludedDates) {
+                const item=document.createElement('div');
+                item.className='bg-red-500/10 border border-red-500/20 p-2 rounded text-xs flex justify-between items-center mb-2';
+                const label=document.createElement('span');label.textContent=date;
+                const button=document.createElement('button');button.type='button';
+                button.className='text-red-500 hover:text-white hover:bg-red-500 w-5 h-5 rounded-full transition';
+                button.setAttribute('aria-label','Remove skipped date '+date);
+                button.innerHTML='<i class="fa-solid fa-xmark"></i>';
+                button.onclick=()=>{excludedDates=excludedDates.filter(d=>d!==date);renderExcludedDates();};
+                item.append(label,button);list.append(item);
             }
         }
 
         function addExcludedDate() {
-            const date = document.getElementById('newExcludedDate').value;
-            if(date && !excludedDates.includes(date)) {
-                excludedDates.push(date);
-                document.getElementById('excludedList').innerHTML += `
-                    <div class="bg-red-500/10 border border-red-500/20 p-2 rounded text-xs flex justify-between items-center mb-2">
-                        ${date} <button onclick="this.parentElement.remove()" class="text-red-500 hover:text-white hover:bg-red-500 w-5 h-5 rounded-full transition"><i class="fa-solid fa-xmark"></i></button>
-                    </div>
-                `;
-                document.getElementById('newExcludedDate').value = '';
+            const input=document.getElementById('newExcludedDate'),date=input.value;
+            if(!date)return false;
+            try {ScheduleCore.dateMs(date)} catch(e) {showToast('Invalid skipped date');return false;}
+            if(!excludedDates.includes(date))excludedDates.push(date);
+            input.value='';renderExcludedDates();
+            return true;
+        }
+
+        function applyConfig(config) {
+            if(!config||typeof config!=='object')return;
+            if(config.startDate)document.getElementById('startDate').value=config.startDate;
+            if(config.startTime)document.getElementById('startTime').value=config.startTime;
+            if(Number.isFinite(Number(config.dailyHours))&&Number(config.dailyHours)>0){
+                document.getElementById('dailyHours').value=Number(config.dailyHours);
+                document.getElementById('dispDaily').textContent=Number(config.dailyHours);
             }
+            if(Number.isFinite(Number(config.totalHours))&&Number(config.totalHours)>0){
+                document.getElementById('totalHours').value=Number(config.totalHours);
+                document.getElementById('dispTotal').textContent=Number(config.totalHours);
+            }
+            if(Array.isArray(config.selectedDays))document.querySelectorAll('.day-select').forEach(cb=>cb.checked=config.selectedDays.includes(Number(cb.value)));
+            document.getElementById('includeBreaks').checked=!!config.hasBreak;
+        }
+
+        function restoreSchedule(saved) {
+            if(!saved||!Array.isArray(saved.data))throw Error('Invalid saved schedule');
+            const excluded=ScheduleCore.dateList(saved.excludedDates||saved.config?.excludedDates);
+            const rows=ScheduleCore.normalizeRows(saved.data,excluded);
+            document.getElementById('traineeName').value=saved.trainee||'';
+            document.getElementById('courseName').value=saved.course||'';
+            document.getElementById('groupName').value=saved.group||'';
+            excludedDates=excluded;applyConfig(saved.config);
+            scheduleData=rows;
+            currentStep=5;renderExcludedDates();updateUI();renderTable();updateDashboard();updateSummary();
         }
 
         function loadSchedule() {
-            const saved = localStorage.getItem('x_academy_schedule');
-            if(saved) {
-                const data = JSON.parse(saved);
-                document.getElementById('traineeName').value = data.trainee;
-                document.getElementById('courseName').value = data.course;
-                scheduleData = data.data;
-                currentStep = 5;
-                updateUI();
-                renderTable();
-                updateDashboard();
+            try {
+                const saved=localStorage.getItem('x_academy_schedule');
+                if(!saved)return showToast('No saved schedule found.');
+                restoreSchedule(JSON.parse(saved));
                 showToast('Loaded Successfully!', 'success');
-            } else {
-                showToast('No saved schedule found.');
-            }
+            } catch(e){showToast('Unable to load the saved schedule.');}
+        }
+
+        function getExportRows() {
+            try {
+                const rows=canonicalRows();
+                if(!rows.length){showToast('No data to export');return null;}
+                return rows;
+            } catch(e){showToast('Invalid schedule. Generate it again.');return null;}
         }
 
         function shareLink() {
-            const url = new URL(window.location.origin + window.location.pathname);
-            url.searchParams.set('name', document.getElementById('traineeName').value);
-            url.searchParams.set('course', document.getElementById('courseName').value);
-            url.searchParams.set('start', document.getElementById('startDate').value);
-            
-            navigator.clipboard.writeText(url.toString()).then(() => {
-                showToast('Link copied to clipboard! 🔥', 'success');
-            });
+            const rows=getExportRows();if(!rows)return;
+            const url=new URL(window.location.origin+window.location.pathname);
+            const meta=metadata(),cfg=inputConfig();
+            url.searchParams.set('name',meta.trainee);
+            url.searchParams.set('course',meta.course);
+            url.searchParams.set('group',meta.group);
+            url.searchParams.set('start',cfg.startDate);
+            // Share precisely the same final sessions (including manual edits), not only the start date.
+            url.searchParams.set('v','2');
+            url.searchParams.set('excluded',excludedDates.join(','));
+            url.searchParams.set('sessions',JSON.stringify(rows.map(r=>[r.date,r.start,r.hours,r.hasBreak?1:0])));
+            if(url.toString().length>18000)return showToast('This schedule is too long for a link. Export ICS or PDF.');
+            navigator.clipboard.writeText(url.toString()).then(()=>showToast('Link copied to clipboard! 🔥','success')).catch(()=>showToast('Unable to copy. Export ICS or PDF.'));
         }
 
         function parseUrlParams() {
-            const params = new URLSearchParams(window.location.search);
-            if(params.has('name')) document.getElementById('traineeName').value = params.get('name');
-            if(params.has('course')) document.getElementById('courseName').value = params.get('course');
-            if(params.has('start')) document.getElementById('startDate').value = params.get('start');
+            const params=new URLSearchParams(window.location.search);
+            if(params.has('name'))document.getElementById('traineeName').value=params.get('name');
+            if(params.has('course'))document.getElementById('courseName').value=params.get('course');
+            if(params.has('group'))document.getElementById('groupName').value=params.get('group');
+            if(params.has('start'))document.getElementById('startDate').value=params.get('start');
+            if(params.get('v')==='2'&&params.has('sessions')){
+                try{
+                    const raw=JSON.parse(params.get('sessions'));
+                    if(!Array.isArray(raw)||raw.length>2000)throw Error('Invalid shared schedule');
+                    restoreSchedule({trainee:params.get('name'),course:params.get('course'),group:params.get('group'),
+                        config:{startDate:params.get('start')},excludedDates:(params.get('excluded')||'').split(','),
+                        data:raw.map(r=>({date:r[0],start:r[1],hours:r[2],hasBreak:r[3]===1}))});
+                }catch(e){showToast('Invalid shared schedule. Please generate again.');}
+            }
         }
 
         function exportCalendar() {
-            if(scheduleData.length === 0) return showToast('No data to export');
-            let gcalUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(document.getElementById('courseName').value)}&details=${encodeURIComponent('Trainee: ' + document.getElementById('traineeName').value)}`;
-            const first = scheduleData[0];
-            const formatGCalDate = (d, t) => d.replace(/-/g, '') + 'T' + t.replace(':', '') + '00';
-            gcalUrl += `&dates=${formatGCalDate(first.date, first.start)}/${formatGCalDate(first.date, first.end)}`;
-            window.open(gcalUrl, '_blank');
-            showToast('Opening Google Calendar...', 'success');
+            const rows=getExportRows();if(!rows)return;
+            const meta=metadata(),[start,end]=ScheduleCore.calendarDates(rows[0]);
+            const params=new URLSearchParams({action:'TEMPLATE',text:meta.course,details:'Trainee: '+meta.trainee,ctz:ScheduleCore.ZONE,dates:start+'/'+end});
+            window.open('https://calendar.google.com/calendar/render?'+params.toString(),'_blank','noopener');
+            showToast(rows.length>1?'Opening first session. Use ICS for all sessions.':'Opening Google Calendar...','success');
+        }
+
+        function exportICS() {
+            const rows=getExportRows();if(!rows)return;
+            try{
+                const meta=metadata();
+                const content=ScheduleCore.buildICS(rows,{...meta,excludedDates});
+                const blob=new Blob([content],{type:'text/calendar;charset=utf-8'});
+                const url=URL.createObjectURL(blob),a=document.createElement('a');
+                a.href=url;a.download=meta.trainee.replace(/[\/:*?"<>|\s]+/g,'_')+'_Schedule.ics';
+                document.body.append(a);a.click();a.remove();
+                setTimeout(()=>URL.revokeObjectURL(url),1000);
+                showToast('ICS downloaded: '+rows.length+' sessions','success');
+            }catch(e){showToast(e.message||'Unable to export calendar');}
         }
 
         function exportPDF() {
+            const rows=getExportRows();if(!rows)return;
             const { jsPDF } = window.jspdf;
             const doc = new jsPDF();
             const trainee = document.getElementById('traineeName').value || 'Trainee';
@@ -823,7 +850,7 @@
             doc.setTextColor(60, 60, 60); doc.setFontSize(10);
             doc.text(`Course: ${course}`, 15, 55);
             
-            const cleanData = scheduleData.map(r => [r.id, r.date, r.dayName, r.timeHTML.replace(/<[^>]*>?/gm, ' '), r.hours + 'h']);
+            const cleanData = rows.map(r => [r.id, r.date, r.dayName, r.timeHTML.replace(/<[^>]*>?/gm, ' '), r.hours + 'h']);
 
             doc.autoTable({
                 startY: 65, head: [['#', 'Date', 'Day', 'Time', 'Duration']],
@@ -835,6 +862,7 @@
         }
 
         function exportExcel() {
+            const rows=getExportRows();if(!rows)return;
             const trainee = document.getElementById('traineeName').value || 'Trainee';
             const course = document.getElementById('courseName').value || 'Course';
             const wb = XLSX.utils.book_new();
@@ -842,16 +870,16 @@
                 ["X ACADEMY TRAINING SCHEDULE"], [""], 
                 ["Trainee", trainee], ["Course", course], 
                 ["Generated", new Date().toLocaleDateString()], [""],
-                ["Session", "Date", "Day", "Start Time", "End Time", "Hours"]
+                ["Session", "Date", "Day", "Start Time", "End Time", "Hours", "End Date"]
             ];
-            scheduleData.forEach(r => ws_data.push([r.id, r.date, r.dayName, r.start, r.end, r.hours]));
+            rows.forEach(r => ws_data.push([r.id, r.date, r.dayName, r.start, r.end, r.hours, r.endDate]));
             const ws = XLSX.utils.aoa_to_sheet(ws_data);
-            ws['!cols'] = [{wch:10}, {wch:15}, {wch:12}, {wch:10}, {wch:10}, {wch:8}];
+            ws['!cols'] = [{wch:10}, {wch:15}, {wch:12}, {wch:10}, {wch:10}, {wch:8}, {wch:15}];
             XLSX.utils.book_append_sheet(wb, ws, "Schedule");
             XLSX.writeFile(wb, `${trainee}_Schedule.xlsx`);
         }
 
-        function triggerConfetti() { confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 }, colors: ['#099999', '#ffffff'] }); }
+        function triggerConfetti() { if(typeof confetti==='function') confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 }, colors: ['#099999', '#ffffff'] }); }
         function resetApp() { if(confirm("Start new?")) window.location.href = window.location.pathname; }
     </script>
 </body>
